@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111214"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>BANDBOOK</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#111214;--panel:#1d1f23;--raised:#292b30;--line:#37393f;--txt:#f4f4f5;--muted:#a1a1aa;--silver:#c2c6cc;--red:#b65b63;--green:#8bae9a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+header{padding:calc(16px + env(safe-area-inset-top)) 18px 16px;position:sticky;top:0;background:rgba(17,18,20,.97);z-index:2;border-bottom:1px solid var(--line)}.brand{font-size:24px;font-weight:900;letter-spacing:1.5px}.sub{font-size:12px;color:var(--muted);margin-top:3px}
+main{padding:18px;max-width:760px;margin:auto}.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:#17181b;border-top:1px solid var(--line);padding:8px 4px calc(8px + env(safe-area-inset-bottom));z-index:4}.tabs button{flex:1;background:transparent;color:var(--muted);border:0;padding:10px 2px;font-size:10px;font-weight:800}.tabs button.active{color:var(--txt)}
+h1{font-size:25px;letter-spacing:.6px;margin:0 0 5px}h2{font-size:15px;margin:18px 0 10px;color:var(--muted);letter-spacing:.5px}.hint{color:var(--muted);font-size:13px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px;margin:9px 0}.row{display:flex;align-items:center;gap:10px}.row .grow{flex:1;min-width:0}.title{font-weight:800}.small{font-size:12px;color:var(--muted);margin-top:5px}.tag{color:var(--silver);font-size:12px;font-weight:800}
+button{font:inherit;cursor:pointer}.btn{width:100%;border:0;border-radius:10px;background:var(--silver);color:#111214;padding:12px;font-weight:800;margin:4px 0}.btn.secondary{background:var(--raised);color:var(--txt);border:1px solid var(--line)}.btn.danger{background:#49272b;color:#f1c6ca}
+input,textarea,select{width:100%;background:var(--raised);color:var(--txt);border:1px solid transparent;border-radius:9px;padding:12px;font:inherit;margin:5px 0 12px}textarea{min-height:90px;resize:vertical}label{display:block;color:var(--muted);font-size:12px;margin-top:6px}.check{display:flex;gap:10px;align-items:center;padding:8px 0;color:var(--muted);font-size:14px}.check input{width:20px;height:20px;margin:0;accent-color:var(--green)}.check.done{color:var(--txt)}
+.progress{height:6px;background:var(--raised);border-radius:10px;overflow:hidden;margin:10px 0}.progress span{display:block;height:100%;background:var(--silver)}
+.back{color:var(--silver);background:none;border:0;padding:0 0 14px;font-weight:800}.empty{color:var(--muted);font-size:14px;padding:12px 0}.money{font-size:30px;font-weight:900;margin:5px 0 10px}.split{display:grid;grid-template-columns:1fr 1fr;gap:8px}.split .card{margin:0}.delete{border:0;background:none;color:#d58b91;font-weight:700;padding:8px 0}
+</style></head><body>
+<header><div class="brand">BANDBOOK</div><div class="sub">BAND MANAGEMENT · PRIVATE BETA</div></header>
+<main id="app"></main>
+<nav class="tabs" id="tabs"><button data-tab="Home" class="active">HOME</button><button data-tab="Calendar">CALENDAR</button><button data-tab="Budget">BUDGET</button><button data-tab="Albums">ALBUMS</button></nav>
+<script>
+const KEY='bandbook-pwa-v1', steps=['Lyrics complete','Drums recorded','Guitars recorded','Bass recorded','Vocals recorded','Mixed','Mastered','Released'];
+let db={events:[],availability:[],income:[],expenses:[],albums:[],startBalance:0},tab='Home',view=null,edit=null,albumId=null;
+try{db={...db,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch{}
+const $=s=>document.querySelector(s), app=$('#app'), today=()=>new Date().toISOString().slice(0,10), id=()=>Math.random().toString(36).slice(2)+Date.now().toString(36), money=n=>'$'+Number(n||0).toFixed(2);
+function save(){localStorage.setItem(KEY,JSON.stringify(db))}
+function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function button(label,action,cls=''){return `<button class="btn ${cls}" data-action="${action}">${label}</button>`}
+function card(title,sub='',tag='',action=''){return `<div class="card" ${action?`data-open="${action}"`:''}><div class="row"><div class="grow"><div class="title">${esc(title||'Untitled')}</div>${sub?`<div class="small">${esc(sub)}</div>`:''}</div>${tag?`<div class="tag">${esc(tag)}</div>`:''}</div></div>`}
+function head(t,s=''){return `<h1>${esc(t)}</h1><div class="hint">${esc(s)}</div>`}
+function field(k,label,val='',type='text',placeholder=''){return `<label>${label}</label><input name="${k}" type="${type}" value="${esc(val)}" placeholder="${esc(placeholder)}">`}
+function area(k,label,val='',placeholder=''){return `<label>${label}</label><textarea name="${k}" placeholder="${esc(placeholder)}">${esc(val)}</textarea>`}
+function formStart(title,desc=''){return `<button class="back" data-action="back">‹ BACK</button>${head(title,desc)}<form id="editor">`}
+function formEnd(saveLabel='SAVE'){return `<button class="btn" type="submit">${saveLabel}</button>${button('CANCEL','back','secondary')}</form>`}
+function update(key,item){if(item.id)db[key]=db[key].map(x=>x.id===item.id?item:x);else db[key].push({...item,id:id()});save()}
+function del(key,item){if(confirm('Delete this item?')){db[key]=db[key].filter(x=>x.id!==item.id);save();render()}}
+function go(t){tab=t;view=null;edit=null;render()}
+function render(){
+ $('#tabs').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+ if(view){renderView();return}
+ const inc=db.income.reduce((a,x)=>a+ +x.amount,0),out=db.expenses.reduce((a,x)=>a+ +x.amount,0),bal=+db.startBalance+inc-out;
+ let s='';
+ if(tab==='Home'){
+  const upcoming=db.events.filter(x=>x.date>=today()).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,5);
+  s=head('BANDBOOK','Your band. Your workflow.')+`<div class="card"><div class="small">CURRENT BAND BALANCE</div><div class="money">${money(bal)}</div><div class="small">Stored on this device</div></div>`+
+  card('Calendar',`${db.events.length} events · ${db.availability.length} unavailable dates`,'OPEN','Calendar')+card('Budget',`${db.expenses.length} expenses · ${db.income.length} income entries`,'OPEN','Budget')+card('Albums',`${db.albums.length} projects`,'OPEN','Albums')+'<h2>UP NEXT</h2>'+
+  (upcoming.length?upcoming.map(e=>card(e.title,e.date+' · '+(e.time||'')+' · '+e.type,'',`event:${e.id}`)).join(''):'<div class="empty">No upcoming events. Add a rehearsal, show or deadline.</div>');
+ }
+ if(tab==='Calendar'){
+  s=head('Calendar','Events, deadlines and member availability')+button('+ ADD EVENT / DEADLINE','new:event')+button('+ MARK UNAVAILABLE','new:availability','secondary')+'<h2>EVENTS</h2>'+
+  (db.events.sort((a,b)=>a.date.localeCompare(b.date)).map(e=>card(e.title,e.date+' · '+(e.time||'')+' · '+e.type,e.member||'',`event:${e.id}`)).join('')||'<div class="empty">No events yet.</div>')+'<h2>UNAVAILABLE</h2>'+
+  (db.availability.map(a=>card(a.member+' · unavailable',a.date+' · '+(a.note||''),'EDIT',`availability:${a.id}`)).join('')||'<div class="empty">No unavailable dates added.</div>');
+ }
+ if(tab==='Budget'){
+  s=head('Budget','Actual balance and planned costs')+`<div class="card"><div class="small">CURRENT BALANCE</div><div class="money">${money(bal)}</div><div class="small">Income ${money(inc)} · Outgoing ${money(out)}</div></div>`+
+  `<form id="balance">${field('startBalance','Starting account balance',db.startBalance,'number')}<button class="btn" type="submit">SAVE STARTING BALANCE</button></form>`+button('+ ADD INCOME','new:income')+button('+ ADD EXPENSE / PLANNED COST','new:expense','secondary')+'<h2>INCOME</h2>'+
+  (db.income.map(x=>card(x.title,money(x.amount)+' · '+x.date,'EDIT',`income:${x.id}`)).join('')||'<div class="empty">No income entries.</div>')+'<h2>EXPENSES & PLANNED COSTS</h2>'+
+  (db.expenses.map(x=>card(x.title,money(x.amount)+' · '+x.date,x.planned?'PLANNED':'PAID',`expense:${x.id}`)).join('')||'<div class="empty">No expenses.</div>');
+ }
+ if(tab==='Albums'){
+  s=head('Albums','Projects, tracklists and production progress')+button('+ CREATE ALBUM','new:album')+(db.albums.map(a=>{let n=a.songs.length,d=a.songs.filter(x=>x.steps?.every(Boolean)).length;return card(a.title,n+' songs · '+d+' fully complete',n?Math.round(d/n*100)+'%','album:'+a.id)}).join('')||'<div class="empty">Create your first album project.</div>');
+ }
+ app.innerHTML=s;
+}
+function renderView(){
+ const [kind,key]=view.split(':'),obj=edit||{},existing=!!obj.id;
+ if(kind==='album'){
+  const a=db.albums.find(x=>x.id===key);if(!a){view=null;render();return}
+  const n=a.songs.length,d=a.songs.filter(x=>x.steps?.every(Boolean)).length;
+  app.innerHTML=`<button class="back" data-action="back">‹ ALBUMS</button>${head(a.title,'Album workspace')}<div class="progress"><span style="width:${n?d/n*100:0}%"></span></div>${area('albumNotes','Album notes',a.notes||'','Artwork, production, promotion…')}<button class="btn" data-action="save-album-notes:${a.id}">SAVE ALBUM NOTES</button>${button('+ ADD SONG','new:song:'+a.id)}<h2>TRACKLIST</h2>`+
+  (a.songs.map(song=>`<div class="card"><div data-open="song:${a.id}:${song.id}"><div class="title">${esc(song.title)}</div><div class="small">Tap to edit lyrics, notes and deadline</div></div>${steps.map((st,i)=>`<label class="check ${song.steps[i]?'done':''}"><input type="checkbox" data-step="${a.id}:${song.id}:${i}" ${song.steps[i]?'checked':''}>${st}</label>`).join('')}</div>`).join('')||'<div class="empty">Add songs to begin tracking the album.</div>');
+  return;
+ }
+ let s='';
+ if(kind==='event')s=formStart(existing?'Edit event':'New event','Rehearsal, show, recording session or deadline')+field('title','Event name',obj.title,'text','Name')+field('type','Type',obj.type||'Rehearsal','text','Rehearsal / Show / Recording / Deadline')+field('date','Date',obj.date||today(),'date')+field('time','Time',obj.time||'','text','Time')+field('member','Member (optional)',obj.member||'','text','All / member')+field('location','Location',obj.location||'','text','Venue / practice space')+area('notes','Notes',obj.notes||'')+formEnd('SAVE EVENT');
+ if(kind==='availability')s=formStart(existing?'Edit availability':'Mark unavailable','Record a member’s unavailable date')+field('member','Member name',obj.member||'','text','Member')+field('date','Date',obj.date||today(),'date')+field('note','Note',obj.note||'','text','Optional')+formEnd('SAVE');
+ if(kind==='income'||kind==='expense')s=formStart(existing?'Edit entry':'New '+kind,kind==='expense'?'Record a payment or planned cost':'Record band income')+field('title','Description',obj.title||'','text','Description')+field('amount','Amount',obj.amount||'','number','0.00')+field('date','Date',obj.date||today(),'date')+(kind==='expense'?`<label class="check"><input type="checkbox" name="planned" ${obj.planned?'checked':''}> Planned cost (not yet paid)</label>`:'')+formEnd('SAVE');
+ if(kind==='newalbum')s=formStart('Create album','Start a new album project')+field('title','Album title','','text','Album name')+area('notes','Album notes')+formEnd('CREATE ALBUM');
+ if(kind==='song'){const a=db.albums.find(x=>x.id===key);s=formStart(existing?'Edit song':'Add song','Song workspace')+field('title','Song title',obj.title||'','text','Song name')+field('deadline','Deadline (optional)',obj.deadline||'','date')+area('lyrics','Lyrics',obj.lyrics||'')+area('notes','Song notes / demo details',obj.notes||'')+formEnd('SAVE SONG')}
+ app.innerHTML=s+(existing?`<button class="btn danger" data-action="delete:${kind}:${obj.id}">DELETE</button>`:'');
+}
+function formValues(form){const o={};new FormData(form).forEach((v,k)=>o[k]=v);form.querySelectorAll('input[type=checkbox]').forEach(x=>o[x.name]=x.checked);return o}
+app.addEventListener('click',e=>{
+ const b=e.target.closest('[data-action]');if(b){const act=b.dataset.action;
+ if(act==='back'){view=null;edit=null;render();return}
+ if(act==='submit')return;
+ if(act.startsWith('new:')){const p=act.split(':');view=(p[1]==='album'?'newalbum':p[1])+(p[2]?':'+p[2]:'');edit=null;renderView();return}
+ if(act==='save-album-notes'){const a=db.albums.find(x=>x.id===act.split(':')[1]);a.notes=$('textarea[name=albumNotes]').value;save();render();return}
+ if(act.startsWith('delete:')){const [,kind,idv]=act.split(':');const key=kind==='event'?'events':kind==='availability'?'availability':kind==='income'?'income':kind==='expense'?'expenses':null;if(kind==='song'){const a=db.albums.find(x=>x.id===view.split(':')[1]);a.songs=a.songs.filter(x=>x.id!==idv);save();view=null;render();return}if(key){const item=db[key].find(x=>x.id===idv);if(item)del(key,item);view=null;render()}return}
+ }
+ const op=e.target.closest('[data-open]');if(op){const v=op.dataset.open;if(['Calendar','Budget','Albums'].includes(v)){go(v);return}const p=v.split(':');if(p[0]==='album'){view='album:'+p[1];renderView();return}const map={event:'events',availability:'availability',income:'income',expense:'expenses'};if(map[p[0]]){edit=db[map[p[0]]].find(x=>x.id===p[1]);view=p[0]+':'+p[1];renderView()}else if(p[0]==='song'){const a=db.albums.find(x=>x.id===p[1]);edit=a.songs.find(x=>x.id===p[2]);view='song:'+p[1];renderView()} }
+});
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)go(b.dataset.tab)});
+app.addEventListener('change',e=>{if(e.target.dataset.step){const [aid,sid,i]=e.target.dataset.step.split(':');const a=db.albums.find(x=>x.id===aid),s=a.songs.find(x=>x.id===sid);s.steps[i]=e.target.checked;save();renderView()}});
+app.addEventListener('submit',e=>{e.preventDefault();const f=e.target;if(f.id==='balance'){db.startBalance=Number(new FormData(f).get('startBalance')||0);save();render();return}
+ if(f.id!=='editor')return;const v=formValues(f),kind=view.split(':')[0],key=view.split(':')[1];
+ if(kind==='event'){if(!v.title||!v.date){alert('Please enter an event name and date.');return}update('events',{...edit,...v})}
+ if(kind==='availability'){if(!v.member||!v.date){alert('Please enter member and date.');return}update('availability',{...edit,...v})}
+ if(kind==='income'||kind==='expense'){if(!v.title||!Number.isFinite(Number(v.amount))){alert('Please enter a description and amount.');return}update(kind==='income'?'income':'expenses',{...edit,...v,amount:Number(v.amount),planned:!!v.planned})}
+ if(kind==='newalbum'){if(!v.title){alert('Enter an album title.');return}db.albums.push({id:id(),title:v.title,notes:v.notes||'',songs:[]});save()}
+ if(kind==='song'){const a=db.albums.find(x=>x.id===key);if(!a)return;const song={...edit,...v,steps:edit?.steps||steps.map(()=>false)};if(song.id)a.songs=a.songs.map(x=>x.id===song.id?song:x);else a.songs.push({...song,id:id()});save()}
+ view=null;edit=null;render()
+});
+render();
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script></body></html>
